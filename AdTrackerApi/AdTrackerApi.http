@@ -1,0 +1,33 @@
+@host = http://localhost:5092
+
+### 1. Создаем рекламную кампанию с бюджетом 10 евро
+POST {{host}}/api/campaigns
+Content-Type: application/json
+
+{
+  "name": "Adform Summer Promo",
+  "budget": 10.00
+}
+
+### 2. Отправляем событие: Показ баннера (Impression) за 0.05
+POST {{host}}/api/campaigns/events
+Content-Type: application/json
+
+{
+  "campaignId": 1,
+  "eventType": "Impression",
+  "cost": 0.05
+}
+
+### 3. Отправляем событие: Клик по баннеру (Click) за 0.50
+POST {{host}}/api/campaigns/events
+Content-Type: application/json
+
+{
+  "campaignId": 1,
+  "eventType": "Click",
+  "cost": 0.50
+}
+
+### 4. Проверяем статистику и расчет CTR по кампании #1
+GET {{host}}/api/campaigns/1/stats

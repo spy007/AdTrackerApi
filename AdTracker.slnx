@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="AdTrackerApi.Tests/AdTrackerApi.Tests.csproj" />
+  <Project Path="AdTrackerApi/AdTrackerApi.csproj" />
+</Solution>
