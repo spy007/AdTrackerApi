@@ -1,82 +1,108 @@
 # AdTracker API
 
-An ASP.NET Core API for campaign management, queued ad-event ingestion, and campaign analytics.
+![.NET 10 CI](https://github.com/spy007/AdTrackerApi/actions/workflows/ci.yml/badge.svg)
 
-## Key Features & Tech Stack
+A high-throughput .NET 10 / ASP.NET Core REST API for AdTech campaign management, asynchronous ad-event ingestion, budget enforcement, and real-time CTR analytics—backed by PostgreSQL 17, Docker Compose, GitHub Actions CI, and a structured AI Multi-Agent Workflow.
 
-- **Runtime:** .NET 10 / ASP.NET Core Web API.
-- **Persistence:** PostgreSQL 17 (`postgres:17-alpine` in Docker Compose), EF Core 10, and Npgsql. The initial migration creates `Campaigns` and `AdEvents`.
-- **Event processing:** `POST /api/campaigns/events` enqueues events in an unbounded `System.Threading.Channels` channel. A hosted `BackgroundService` drains the queue and saves batches every three seconds.
-- **Budget enforcement:** Event costs are checked during batch processing. If the next event would exceed a campaign's budget, the campaign is paused and that event and later events in that campaign's batch are not saved.
-- **Analytics:** Campaign stats report persisted events; queued events may not appear until a worker flush. The top-campaign endpoint ranks active campaigns by CTR.
-- **Testing:** xUnit tests cover timestamp normalization, campaign stats, top-campaign API behavior, and PostgreSQL migration generation.
+## Architecture Highlights & Tech Stack
+
+- **Runtime & Web API:** .NET 10, ASP.NET Core Web API, OpenAPI at `/openapi/v1.json`.
+- **Database & Containerization:** PostgreSQL 17 (`postgres:17-alpine` in Docker Compose), Entity Framework Core 10, Npgsql, and code-first migrations.
+- **High-throughput Event Ingestion:** `POST /api/campaigns/events` decouples HTTP ingestion (`202 Accepted`) from database I/O with an unbounded `System.Threading.Channels` queue. A hosted `BackgroundService` uses `PeriodicTimer` to flush batches to PostgreSQL every three seconds.
+- **Automated Budget Enforcement:** Event costs are evaluated during batch processing. If an event would exceed a campaign's budget, the campaign is paused (`IsActive = false`) and subsequent events for that campaign in the batch are discarded.
+- **Real-Time CTR Analytics:** Aggregates persisted impressions, clicks, and spend, normalizes timestamps to UTC, and ranks active campaigns by CTR.
+- **Automated Testing & CI:** xUnit, `WebApplicationFactory`, migration checks, and edge-case tests run through GitHub Actions.
+
+## AI Multi-Agent Engineering Workflow
+
+This repository uses specialized Copilot subagents defined in [`.github/agents/`](.github/agents/) to automate and enforce quality across the software development lifecycle:
+
+- **`dotnet-orchestrator`** — coordinates the full feature pipeline in order: Implement → Review → Fix → Test → Document. It delegates each phase to isolated subagents and never edits application, test, or documentation files directly.
+- **`dotnet-coder`** — implements .NET 10 endpoints, DTOs, EF Core services, and production-ready fixes, and verifies `dotnet build AdTracker.slnx`; it does not write tests.
+- **`dotnet-reviewer`** — audits `git diff` without editing code, checking `CancellationToken` propagation, null safety, concurrency edge cases, HTTP status codes, and OpenAPI/Swagger metadata; it reports blockers and improvements.
+- **`dotnet-tester`** — writes and updates xUnit and `WebApplicationFactory` integration tests, including happy paths, validation/error paths, budget exhaustion, timestamp normalization, and pagination edge cases, then runs `dotnet test AdTracker.slnx`.
+- **`dotnet-docs`** — maintains `README.md` and technical documentation strictly from verified controllers, models, infrastructure, agents, and repository diffs.
 
 ## API Endpoints
 
-All routes are served by the `CampaignsController` under `/api/campaigns`. Request bodies use JSON.
+All routes are served by `CampaignsController` under `/api/campaigns`. Request and response bodies use camelCase JSON.
 
 | Method | Route | Query parameters | Success | Other implemented responses |
 | --- | --- | --- | --- | --- |
 | `POST` | `/api/campaigns` | — | `200 OK` with the created campaign | `400 Bad Request` for invalid model binding |
-| `POST` | `/api/campaigns/events` | — | `202 Accepted` when queued | `400 Bad Request` if the campaign is inactive; `404 Not Found` if it does not exist; `400 Bad Request` for invalid model binding |
-| `GET` | `/api/campaigns/{id}/stats` | — | `200 OK` with campaign budget, persisted spend, impression/click counts, and CTR | `404 Not Found` if the campaign does not exist |
-| `GET` | `/api/campaigns/top` | `limit` (optional integer; defaults to `5`; valid range `1`–`50`) | `200 OK` with active campaigns ordered by descending CTR | `400 Bad Request` when `limit` is outside `1`–`50` or cannot be bound |
+| `POST` | `/api/campaigns/events` | — | `202 Accepted` when queued | `400 Bad Request` if the campaign is inactive or invalid; `404 Not Found` if the campaign does not exist |
+| `GET` | `/api/campaigns/{id}/stats` | — | `200 OK` with campaign budget, spend, impressions, clicks, and CTR | `404 Not Found` if the campaign does not exist |
+| `GET` | `/api/campaigns/top` | `limit` (optional integer; default `5`; valid range `1`–`50`) | `200 OK` with active campaigns ordered by descending CTR | `400 Bad Request` when `limit` is outside `1`–`50` or invalid |
 
-`POST /api/campaigns` accepts the `Campaign` fields `name`, `budget`, and `isActive` (which defaults to `true` in the model). `POST /api/campaigns/events` accepts `campaignId`, `eventType`, `cost`, and an optional `timestamp`; timestamps with offsets are normalized to UTC, and offset-free timestamps are interpreted as UTC. The controller does not restrict `eventType` to a fixed set.
-
-The stats endpoint calculates against events already stored in PostgreSQL. CTR is clicks divided by impressions, expressed as a percentage and rounded to two decimal places; when there are no impressions it is zero. The top endpoint includes active campaigns without impressions with a zero CTR, and uses campaign ID as a tie-breaker.
+- `POST /api/campaigns` accepts `name`, `budget`, and `isActive` (`isActive` defaults to `true`).
+- `POST /api/campaigns/events` accepts `campaignId`, `eventType`, `cost`, and an optional `timestamp`. Timestamps with offsets are normalized to UTC; offset-free timestamps are treated as UTC.
+- CTR is calculated as `(clicks / impressions) * 100`, rounded to two decimal places, and is `0` when impressions are zero. `GET /api/campaigns/top` uses campaign ID as a deterministic tie-breaker.
 
 ## Configuration
 
-`AdTrackerApi/appsettings.json` defines `ConnectionStrings:DefaultConnection` as:
+`AdTrackerApi/appsettings.json` defines the local Compose development connection:
 
 ```text
 Host=localhost;Port=5432;Database=adtracker;Username=postgres;Password=postgres
 ```
 
-These are local Compose development credentials. Override the setting for another environment with `ConnectionStrings__DefaultConnection` (or the corresponding ASP.NET Core configuration provider). Compose publishes PostgreSQL on host port `5432` and persists its data in the `postgres_data` named volume.
+Override this setting in other environments with `ConnectionStrings__DefaultConnection`.
 
-In Development, the API maps its generated OpenAPI document at `/openapi/v1.json`. The `http` launch profile listens at `http://localhost:5092`.
+The repository's `docker-compose.yml` uses PostgreSQL 17 with:
+
+```yaml
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: adtracker
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d adtracker"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  postgres_data:
+```
+
+Docker Compose exposes PostgreSQL on host port `5432` and persists data in the `postgres_data` named volume. In Development, the API listens at `http://localhost:5092` with the `http` launch profile and serves its OpenAPI schema at `/openapi/v1.json`.
 
 ## How to Run
 
-Prerequisites: the .NET 10 SDK and Docker Compose. Run commands from the repository root.
+Prerequisites: .NET 10 SDK and Docker Compose. Run all commands from the repository root.
 
-1. Start PostgreSQL:
+1. Start PostgreSQL 17:
 
    ```bash
    docker compose up -d
    ```
 
-   Wait until the `postgres` service reports `healthy` (`docker compose ps`); its health check uses `pg_isready`.
+   Wait until the PostgreSQL container reports healthy (`docker compose ps`).
 
-2. Install the EF Core CLI if it is not already available, then apply migrations:
+2. Install the EF Core CLI if needed and apply migrations:
 
    ```bash
    dotnet tool install --global dotnet-ef --version 10.0.0
    dotnet ef database update --project AdTrackerApi/AdTrackerApi.csproj --startup-project AdTrackerApi/AdTrackerApi.csproj
    ```
 
-   Skip the install command when `dotnet-ef` is already installed.
+   Skip the tool installation step if `dotnet-ef` is already installed.
 
-3. Start the API (in its own terminal):
+3. Run the API:
 
    ```bash
    dotnet run --project AdTrackerApi/AdTrackerApi.csproj --launch-profile http
    ```
 
-4. Run the test suite:
+4. Run the xUnit test suite:
 
    ```bash
-   dotnet test AdTracker.slnx
+   dotnet test AdTracker.slnx --configuration Release
    ```
-
-## AI Multi-Agent Workflow
-
-Agent definitions are in [`.github/agents/`](.github/agents/):
-
-- **`dotnet-orchestrator`** — coordinates implementation, review, blocker fixes, tests, and documentation in that order; delegates rather than editing files itself.
-- **`dotnet-coder`** — implements .NET API features and builds `AdTracker.slnx`; does not write tests.
-- **`dotnet-reviewer`** — reviews diffs for cancellation handling, null safety, edge cases, status codes, and OpenAPI metadata; reports blockers and improvements without editing.
-- **`dotnet-tester`** — creates and runs xUnit unit and `WebApplicationFactory` integration tests.
-- **`dotnet-docs`** — keeps this README and technical documentation aligned with verified repository implementation.
