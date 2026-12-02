@@ -13,7 +13,7 @@ public class CampaignStatsTests
     public async Task GetCampaignStats_CalculatesCtrAndBudgetCorrectly()
     {
         var options = new DbContextOptionsBuilder<AppDbContext>()
-            .UseInMemoryDatabase(databaseName: "TestAdDb")
+            .UseInMemoryDatabase(databaseName: $"TestAdDb-{Guid.NewGuid():N}")
             .Options;
 
         using var context = new AppDbContext(options);
