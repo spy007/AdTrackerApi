@@ -9,4 +9,10 @@ public class AppDbContext : DbContext
 
     public DbSet<Campaign> Campaigns => Set<Campaign>();
     public DbSet<AdEvent> AdEvents => Set<AdEvent>();
+
+    protected override void OnModelCreating(ModelBuilder modelBuilder)
+    {
+        modelBuilder.Entity<AdEvent>()
+            .HasIndex(adEvent => new { adEvent.CampaignId, adEvent.EventType });
+    }
 }

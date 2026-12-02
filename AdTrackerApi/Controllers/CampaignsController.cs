@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using AdTrackerApi.Data;
+using AdTrackerApi.DTOs;
 using AdTrackerApi.Models;
 using EventQueue = AdTrackerApi.Services.EventQueue;
 
@@ -11,7 +12,7 @@ namespace AdTrackerApi.Controllers;
 public class CampaignsController : ControllerBase
 {
     private readonly AppDbContext _context;
-     private readonly EventQueue _eventQueue;
+    private readonly EventQueue _eventQueue;
 
     public CampaignsController(AppDbContext context, EventQueue eventQueue)
     {
@@ -73,5 +74,63 @@ public class CampaignsController : ControllerBase
             Clicks = clicks,
             CtrPercent = ctr
         });
+    }
+
+    [HttpGet("top")]
+    [ProducesResponseType(typeof(IReadOnlyList<TopCampaignDto>), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    public async Task<ActionResult<IReadOnlyList<TopCampaignDto>>> GetTopCampaigns(
+        [FromQuery] int limit = 5,
+        CancellationToken cancellationToken = default)
+    {
+        if (limit is < 1 or > 50)
+        {
+            return BadRequest("Limit must be between 1 and 50.");
+        }
+
+        var eventStats = _context.AdEvents
+            .GroupBy(adEvent => adEvent.CampaignId)
+            .Select(group => new
+            {
+                CampaignId = group.Key,
+                Impressions = group.Count(adEvent =>
+                    adEvent.EventType.ToLower() == "impression"),
+                Clicks = group.Count(adEvent =>
+                    adEvent.EventType.ToLower() == "click")
+            });
+
+        var campaigns = await (
+                from campaign in _context.Campaigns
+                where campaign.IsActive
+                join stats in eventStats on campaign.Id equals stats.CampaignId into statsGroup
+                from stats in statsGroup.DefaultIfEmpty()
+                select new
+                {
+                    campaign.Id,
+                    campaign.Name,
+                    Impressions = stats == null ? 0 : stats.Impressions,
+                    Clicks = stats == null ? 0 : stats.Clicks
+                })
+            .OrderByDescending(campaign => campaign.Impressions == 0
+                ? 0d
+                : (double)campaign.Clicks / campaign.Impressions)
+            .ThenBy(campaign => campaign.Id)
+            .Take(limit)
+            .ToListAsync(cancellationToken);
+
+        var topCampaigns = campaigns
+            .Select(campaign => new TopCampaignDto
+            {
+                CampaignId = campaign.Id,
+                CampaignName = campaign.Name,
+                Impressions = campaign.Impressions,
+                Clicks = campaign.Clicks,
+                CtrPercent = campaign.Impressions == 0
+                    ? 0
+                    : Math.Round((double)campaign.Clicks / campaign.Impressions * 100, 2)
+            })
+            .ToList();
+
+        return Ok(topCampaigns);
     }
 }

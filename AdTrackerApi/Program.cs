@@ -10,7 +10,7 @@ builder.Services.AddSingleton<EventQueue>();
 builder.Services.AddHostedService<EventProcessorWorker>();
 
 builder.Services.AddDbContext<AppDbContext>(options =>
-    options.UseSqlite("Data Source=adtracker.db"));
+    options.UseNpgsql(builder.Configuration.GetConnectionString("DefaultConnection")));
 
 var app = builder.Build();
 
