@@ -20,6 +20,10 @@ public sealed class CampaignEndpointEdgeCaseTests
         });
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        using var result = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        Assert.True(result.RootElement.TryGetProperty("id", out _));
+        Assert.Equal("New campaign", result.RootElement.GetProperty("name").GetString());
+        Assert.Equal(25m, result.RootElement.GetProperty("budget").GetDecimal());
         var campaign = await response.Content.ReadFromJsonAsync<Campaign>();
         Assert.NotNull(campaign);
         Assert.True(campaign.Id > 0);
@@ -87,8 +91,8 @@ public sealed class CampaignEndpointEdgeCaseTests
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         using var result = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
-        Assert.Equal(0, result.RootElement.GetProperty("Impressions").GetInt32());
-        Assert.Equal(1, result.RootElement.GetProperty("Clicks").GetInt32());
-        Assert.Equal(0, result.RootElement.GetProperty("CtrPercent").GetDouble());
+        Assert.Equal(0, result.RootElement.GetProperty("impressions").GetInt32());
+        Assert.Equal(1, result.RootElement.GetProperty("clicks").GetInt32());
+        Assert.Equal(0, result.RootElement.GetProperty("ctrPercent").GetDouble());
     }
 }

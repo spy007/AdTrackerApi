@@ -66,9 +66,11 @@ public class EventProcessorWorker : BackgroundService
             if (campaign == null || !campaign.IsActive) continue;
 
             // Считаем текущие расходы кампании в базе
-            var currentSpent = await dbContext.AdEvents
+            var spentEvents = await dbContext.AdEvents
                 .Where(e => e.CampaignId == campaign.Id)
-                .SumAsync(e => e.Cost, token);
+                .Select(e => e.Cost)
+                .ToListAsync(token);
+            var currentSpent = spentEvents.Sum();
 
             foreach (var adEvent in group)
             {

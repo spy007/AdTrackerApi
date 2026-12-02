@@ -2,6 +2,7 @@ using AdTrackerApi.Data;
 using AdTrackerApi.Models;
 using AdTrackerApi.Services;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
@@ -12,10 +13,12 @@ public sealed class EventProcessorWorkerTests
     [Fact]
     public async Task ProcessesBatchUpToBudgetAndPausesCampaignOnFirstExcessEvent()
     {
+        var databaseRoot = new InMemoryDatabaseRoot();
+        var databaseName = $"EventProcessorTests-{Guid.NewGuid():N}";
         var services = new ServiceCollection()
             .AddLogging()
             .AddDbContext<AppDbContext>(options =>
-                options.UseInMemoryDatabase($"EventProcessorTests-{Guid.NewGuid():N}"))
+                options.UseInMemoryDatabase(databaseName, databaseRoot))
             .BuildServiceProvider();
         await using var provider = services;
         var scopeFactory = provider.GetRequiredService<IServiceScopeFactory>();
@@ -65,7 +68,12 @@ public sealed class EventProcessorWorkerTests
     {
         using var scope = scopeFactory.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        var campaign = await db.Campaigns.SingleAsync();
+        var campaign = await db.Campaigns.SingleOrDefaultAsync();
+        if (campaign == null)
+        {
+            return false;
+        }
+
         var totalSpent = await db.AdEvents.SumAsync(adEvent => adEvent.Cost);
         return !campaign.IsActive && totalSpent == campaign.Budget;
     }
