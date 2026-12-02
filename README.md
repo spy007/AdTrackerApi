@@ -1,6 +1,6 @@
 # AdTracker API
 
-[![.NET 10 CI](https://github.com/spy007/AdTrackerApi/actions/workflows/ci.yml/badge.svg)](https://github.com/spy007/AdTrackerApi/actions/workflows/ci.yml)
+[![.NET 10 CI](https://github.com/spy007/AdTrackerApi/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/spy007/AdTrackerApi/actions/workflows/ci.yml)
 
 A high-throughput .NET 10 / ASP.NET Core REST API for AdTech campaign management, asynchronous ad-event ingestion, budget enforcement, and real-time CTR analytics—backed by PostgreSQL 17, Docker Compose, GitHub Actions CI, and a structured AI Multi-Agent Workflow.
 
