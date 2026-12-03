@@ -3,7 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using AdTrackerApi.Data;
 using AdTrackerApi.DTOs;
 using AdTrackerApi.Models;
-using EventQueue = AdTrackerApi.Services.EventQueue;
+using AdTrackerApi.Services;
 
 namespace AdTrackerApi.Controllers;
 
@@ -12,13 +12,13 @@ namespace AdTrackerApi.Controllers;
 public class CampaignsController : ControllerBase
 {
     private readonly AppDbContext _context;
-    private readonly EventQueue _eventQueue;
+    private readonly IAdEventPublisher _eventPublisher;
 
-    public CampaignsController(AppDbContext context, EventQueue eventQueue)
+    public CampaignsController(AppDbContext context, IAdEventPublisher eventPublisher)
     {
-        ArgumentNullException.ThrowIfNull(eventQueue);
+        ArgumentNullException.ThrowIfNull(eventPublisher);
         _context = context;
-        _eventQueue = eventQueue;
+        _eventPublisher = eventPublisher;
     }
 
     [HttpPost]
@@ -30,16 +30,25 @@ public class CampaignsController : ControllerBase
     }
 
     [HttpPost("events")]
-    public async Task<IActionResult> TrackEvent(AdEvent adEvent)
+    public async Task<IActionResult> TrackEvent(
+        AdEventDto adEvent,
+        CancellationToken cancellationToken)
     {
-        var campaign = await _context.Campaigns.FindAsync(adEvent.CampaignId);
+        if (!AdEventRules.IsValid(adEvent, out var validationError))
+        {
+            return BadRequest(validationError);
+        }
+
+        var campaign = await _context.Campaigns.FindAsync(
+            new object[] { adEvent.CampaignId },
+            cancellationToken);
         if (campaign == null)
             return NotFound("Campaign not found");
 
         if (!campaign.IsActive)
             return BadRequest("Campaign is paused or budget exceeded");
 
-        await _eventQueue.EnqueueAsync(adEvent);
+        await _eventPublisher.PublishAsync(adEvent, cancellationToken);
 
         return Accepted(new { Status = "Queued for processing" });
     }

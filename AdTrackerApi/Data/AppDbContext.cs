@@ -14,5 +14,9 @@ public class AppDbContext : DbContext
     {
         modelBuilder.Entity<AdEvent>()
             .HasIndex(adEvent => new { adEvent.CampaignId, adEvent.EventType });
+
+        modelBuilder.Entity<AdEvent>()
+            .HasIndex(adEvent => adEvent.EventId)
+            .IsUnique();
     }
 }

@@ -5,6 +5,7 @@ public class AdEvent
     private DateTime _timestamp = DateTime.UtcNow;
 
     public int Id { get; set; }
+    public Guid EventId { get; set; } = Guid.NewGuid();
     public int CampaignId { get; set; }
     public string EventType { get; set; } = string.Empty; // "Impression" или "Click"
     public decimal Cost { get; set; }

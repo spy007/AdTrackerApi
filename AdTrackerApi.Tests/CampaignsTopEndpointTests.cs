@@ -4,6 +4,7 @@ using AdTrackerApi.Controllers;
 using AdTrackerApi.Data;
 using AdTrackerApi.DTOs;
 using AdTrackerApi.Models;
+using AdTrackerApi.Services;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
@@ -124,8 +125,16 @@ internal sealed class CampaignsApiFactory : WebApplicationFactory<CampaignsContr
             services.RemoveAll<DbContextOptions<AppDbContext>>();
             services.AddDbContext<AppDbContext>(options =>
                 options.UseInMemoryDatabase(_databaseName));
+            services.RemoveAll<IAdEventPublisher>();
+            services.AddSingleton<InMemoryAdEventPublisher>();
+            services.AddSingleton<IAdEventPublisher>(provider =>
+                provider.GetRequiredService<InMemoryAdEventPublisher>());
         });
+        builder.UseEnvironment("Testing");
     }
+
+    public InMemoryAdEventPublisher EventPublisher =>
+        Services.GetRequiredService<InMemoryAdEventPublisher>();
 
     public async Task SeedAsync(Action<AppDbContext> seed)
     {

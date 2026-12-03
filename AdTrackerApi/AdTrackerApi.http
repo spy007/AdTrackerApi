@@ -1,4 +1,4 @@
-@host = http://localhost:5092
+@host = http://localhost:8080
 
 ### 1. Создаем рекламную кампанию с бюджетом 10 евро
 POST {{host}}/api/campaigns

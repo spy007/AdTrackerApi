@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using AdTrackerApi.DTOs;
 using AdTrackerApi.Models;
 
 namespace AdTrackerApi.Tests;
@@ -32,20 +33,24 @@ public sealed class CampaignEndpointEdgeCaseTests
     }
 
     [Theory]
-    [InlineData(-1)]
-    [InlineData(999)]
-    public async Task TrackEvent_ReturnsNotFoundForInvalidCampaignId(int campaignId)
+    [InlineData(-1, HttpStatusCode.BadRequest)]
+    [InlineData(999, HttpStatusCode.NotFound)]
+    public async Task TrackEvent_ReturnsValidationOrNotFoundForInvalidCampaignId(
+        int campaignId,
+        HttpStatusCode expectedStatusCode)
     {
         await using var factory = new CampaignsApiFactory();
         using var client = factory.CreateClient();
 
-        var response = await client.PostAsJsonAsync("/api/campaigns/events", new AdEvent
+        var response = await client.PostAsJsonAsync("/api/campaigns/events", new AdEventDto
         {
+            EventId = Guid.NewGuid(),
             CampaignId = campaignId,
-            EventType = "Impression"
+            EventType = "Impression",
+            Timestamp = DateTime.UtcNow
         });
 
-        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        Assert.Equal(expectedStatusCode, response.StatusCode);
     }
 
     [Fact]
@@ -56,10 +61,12 @@ public sealed class CampaignEndpointEdgeCaseTests
             db.Campaigns.Add(new Campaign { Id = 7, Name = "Paused", IsActive = false }));
         using var client = factory.CreateClient();
 
-        var response = await client.PostAsJsonAsync("/api/campaigns/events", new AdEvent
+        var response = await client.PostAsJsonAsync("/api/campaigns/events", new AdEventDto
         {
+            EventId = Guid.NewGuid(),
             CampaignId = 7,
-            EventType = "Click"
+            EventType = "Click",
+            Timestamp = DateTime.UtcNow
         });
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
