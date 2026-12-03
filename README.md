@@ -69,7 +69,7 @@ All routes are served by `CampaignsController` under `/api/campaigns`. Request a
 
 - `POST /api/campaigns` accepts `name`, `budget`, and `isActive` (`isActive` defaults to `true`).
 - `POST /api/campaigns/events` accepts `eventId` (GUID; defaults to a new GUID), `campaignId`, `eventType`, `cost`, and `timestamp` (defaults to the current UTC time). Event type is case-insensitive for validation and is restricted to `Impression` or `Click`; cost cannot be negative. Timestamps with offsets are normalized to UTC; offset-free timestamps are treated as UTC. `EventId` cannot be the empty GUID.
-- CTR is calculated as `(clicks / impressions) * 100`, rounded to two decimal places, and is `0` when impressions are zero. `GET /api/campaigns/top` uses campaign ID as a deterministic tie-breaker.
+- CTR is calculated as `(clicks / impressions) * 100`, rounded to two decimal places, and is `0` when impressions are zero. `GET /api/campaigns/top` ranks campaigns using the unrounded CTR ratio, so two close ratios can rank differently even if their displayed percentages are equal; campaign ID is used as the deterministic tie-breaker for exact ratio ties.
 
 ## Configuration
 

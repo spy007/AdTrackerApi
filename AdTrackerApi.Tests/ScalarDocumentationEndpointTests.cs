@@ -8,6 +8,8 @@ using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Hosting;
+using AdTrackerApi.Services;
 
 namespace AdTrackerApi.Tests;
 
@@ -47,10 +49,23 @@ internal sealed class ScalarApiFactory(string environment) : WebApplicationFacto
             }));
         builder.ConfigureServices(services =>
         {
+            RemoveEventProcessorWorker(services);
             services.RemoveAll<IDbContextOptionsConfiguration<AppDbContext>>();
             services.RemoveAll<DbContextOptions<AppDbContext>>();
             services.AddDbContext<AppDbContext>(options =>
                 options.UseInMemoryDatabase(_databaseName));
         });
+    }
+
+    private static void RemoveEventProcessorWorker(IServiceCollection services)
+    {
+        foreach (var registration in services
+                     .Where(descriptor =>
+                         descriptor.ServiceType == typeof(IHostedService) &&
+                         descriptor.ImplementationType == typeof(EventProcessorWorker))
+                     .ToArray())
+        {
+            services.Remove(registration);
+        }
     }
 }

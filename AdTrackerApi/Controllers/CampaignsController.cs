@@ -97,6 +97,13 @@ public class CampaignsController : ControllerBase
             return BadRequest("Limit must be between 1 and 50.");
         }
 
+        if (!_context.Database.IsRelational())
+        {
+            return Ok(await GetTopCampaignsFromNonRelationalProviderAsync(
+                limit,
+                cancellationToken));
+        }
+
         var topCampaigns = await _context.Database
             .SqlQuery<TopCampaignDto>($"""
                 WITH event_stats AS (
@@ -144,5 +151,64 @@ public class CampaignsController : ControllerBase
             .ToListAsync(cancellationToken);
 
         return Ok(topCampaigns);
+    }
+
+    private async Task<List<TopCampaignDto>> GetTopCampaignsFromNonRelationalProviderAsync(
+        int limit,
+        CancellationToken cancellationToken)
+    {
+        var campaigns = await _context.Campaigns
+            .AsNoTracking()
+            .Where(campaign => campaign.IsActive)
+            .Select(campaign => new { campaign.Id, campaign.Name })
+            .ToListAsync(cancellationToken);
+
+        var events = await _context.AdEvents
+            .AsNoTracking()
+            .Select(adEvent => new { adEvent.CampaignId, adEvent.EventType })
+            .ToListAsync(cancellationToken);
+
+        var eventStats = events
+            .GroupBy(adEvent => adEvent.CampaignId)
+            .ToDictionary(
+                group => group.Key,
+                group => new
+                {
+                    Impressions = group.Count(adEvent =>
+                        string.Equals(
+                            adEvent.EventType,
+                            "Impression",
+                            StringComparison.OrdinalIgnoreCase)),
+                    Clicks = group.Count(adEvent =>
+                        string.Equals(
+                            adEvent.EventType,
+                            "Click",
+                            StringComparison.OrdinalIgnoreCase))
+                });
+
+        return campaigns
+            .Select(campaign =>
+            {
+                eventStats.TryGetValue(campaign.Id, out var stats);
+                var impressions = stats?.Impressions ?? 0;
+                var clicks = stats?.Clicks ?? 0;
+
+                return new TopCampaignDto
+                {
+                    CampaignId = campaign.Id,
+                    CampaignName = campaign.Name,
+                    Impressions = impressions,
+                    Clicks = clicks,
+                    CtrPercent = impressions > 0
+                        ? Math.Round((double)clicks * 100 / impressions, 2, MidpointRounding.AwayFromZero)
+                        : 0
+                };
+            })
+            .OrderByDescending(campaign => campaign.Impressions > 0
+                ? (decimal)campaign.Clicks / campaign.Impressions
+                : 0m)
+            .ThenBy(campaign => campaign.CampaignId)
+            .Take(limit)
+            .ToList();
     }
 }

@@ -8,10 +8,10 @@ using AdTrackerApi.Services;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Configuration;
+using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
-using Npgsql;
+using Microsoft.Extensions.Hosting;
 
 namespace AdTrackerApi.Tests;
 
@@ -28,11 +28,11 @@ public sealed class CampaignsTopEndpointTests
                 new Campaign { Id = 2, Name = "High CTR", IsActive = true },
                 new Campaign { Id = 3, Name = "Inactive best", IsActive = false });
             db.AdEvents.AddRange(
+                new AdEvent { CampaignId = 1, EventType = "iMpReSsIoN" },
                 new AdEvent { CampaignId = 1, EventType = "Impression" },
-                new AdEvent { CampaignId = 1, EventType = "Impression" },
-                new AdEvent { CampaignId = 1, EventType = "Click" },
-                new AdEvent { CampaignId = 2, EventType = "Impression" },
-                new AdEvent { CampaignId = 2, EventType = "Click" },
+                new AdEvent { CampaignId = 1, EventType = "cLiCk" },
+                new AdEvent { CampaignId = 2, EventType = "iMpReSsIoN" },
+                new AdEvent { CampaignId = 2, EventType = "CLICK" },
                 new AdEvent { CampaignId = 3, EventType = "Impression" },
                 new AdEvent { CampaignId = 3, EventType = "Click" });
         });
@@ -206,39 +206,34 @@ public sealed class CampaignsTopEndpointTests
 internal sealed class CampaignsApiFactory : WebApplicationFactory<CampaignsController>
 {
     private readonly string _databaseName = $"campaigns_api_tests_{Guid.NewGuid():N}";
-    private readonly string _adminConnectionString;
-
-    public CampaignsApiFactory()
-    {
-        _adminConnectionString = Environment.GetEnvironmentVariable("ADTRACKER_TEST_POSTGRES")
-            ?? "Host=localhost;Port=5432;Database=postgres;Username=postgres;Password=postgres";
-
-        using var connection = new NpgsqlConnection(_adminConnectionString);
-        connection.Open();
-        using var command = connection.CreateCommand();
-        command.CommandText = $"CREATE DATABASE \"{_databaseName}\"";
-        command.ExecuteNonQuery();
-    }
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.ConfigureServices(services =>
         {
+            RemoveEventProcessorWorker(services);
+            services.RemoveAll<IDbContextOptionsConfiguration<AppDbContext>>();
+            services.RemoveAll<DbContextOptions<AppDbContext>>();
+            services.AddDbContext<AppDbContext>(options =>
+                options.UseInMemoryDatabase(_databaseName));
             services.RemoveAll<IAdEventPublisher>();
             services.AddSingleton<InMemoryAdEventPublisher>();
             services.AddSingleton<IAdEventPublisher>(provider =>
                 provider.GetRequiredService<InMemoryAdEventPublisher>());
         });
-        var databaseConnectionString = new NpgsqlConnectionStringBuilder(_adminConnectionString)
-        {
-            Database = _databaseName
-        }.ConnectionString;
-        builder.ConfigureAppConfiguration((_, configuration) =>
-            configuration.AddInMemoryCollection(new Dictionary<string, string?>
-            {
-                ["ConnectionStrings:DefaultConnection"] = databaseConnectionString
-            }));
         builder.UseEnvironment("Testing");
+    }
+
+    private static void RemoveEventProcessorWorker(IServiceCollection services)
+    {
+        foreach (var registration in services
+                     .Where(descriptor =>
+                         descriptor.ServiceType == typeof(IHostedService) &&
+                         descriptor.ImplementationType == typeof(EventProcessorWorker))
+                     .ToArray())
+        {
+            services.Remove(registration);
+        }
     }
 
     public InMemoryAdEventPublisher EventPublisher =>
@@ -250,23 +245,5 @@ internal sealed class CampaignsApiFactory : WebApplicationFactory<CampaignsContr
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         seed(db);
         await db.SaveChangesAsync();
-    }
-
-    public override async ValueTask DisposeAsync()
-    {
-        await base.DisposeAsync();
-
-        await using var connection = new NpgsqlConnection(_adminConnectionString);
-        await connection.OpenAsync();
-        await using var command = connection.CreateCommand();
-        command.CommandText = $"""
-            SELECT pg_terminate_backend(pid)
-            FROM pg_stat_activity
-            WHERE datname = '{_databaseName}'
-              AND pid <> pg_backend_pid()
-            """;
-        await command.ExecuteNonQueryAsync();
-        command.CommandText = $"DROP DATABASE IF EXISTS \"{_databaseName}\"";
-        await command.ExecuteNonQueryAsync();
     }
 }
