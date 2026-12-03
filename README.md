@@ -6,7 +6,7 @@ A .NET 10 / ASP.NET Core REST API for AdTech campaign management, asynchronous a
 
 ## Architecture Highlights & Tech Stack
 
-- **Runtime & Web API:** .NET 10, ASP.NET Core Web API, OpenAPI at `/openapi/v1.json` in Development.
+- **Runtime & Web API:** .NET 10, ASP.NET Core Web API, OpenAPI at `/openapi/v1.json` and Scalar interactive API documentation at `/scalar/v1`, both available only in Development.
 - **Database:** PostgreSQL 17 (`postgres:17-alpine`), Entity Framework Core 10, Npgsql, and code-first migrations.
 - **Event Broker:** RabbitMQ 4 management image, persistent JSON event messages, publisher confirms, and a hosted `BackgroundService` consumer.
 - **Event Queueing:** `POST /api/campaigns/events` validates the campaign and publishes the event, returning `202 Accepted`. Production event processing uses RabbitMQ and a hosted `BackgroundService`, not `System.Threading.Channels`; the isolated in-memory `EventQueue` used by legacy/tests uses `ConcurrentQueue<AdEventDto>` plus `SemaphoreSlim` signaling and is not registered in production.
@@ -26,7 +26,7 @@ A .NET 10 / ASP.NET Core REST API for AdTech campaign management, asynchronous a
 
 RabbitMQ Compose defaults are `guest` / `guest`. Open the management UI at <http://localhost:15672>, using `guest` for both username and password. RabbitMQ is also exposed to AMQP clients on `localhost:5672`.
 
-Compose waits for PostgreSQL and RabbitMQ health checks before starting the API. On startup, the API automatically applies pending EF Core migrations to relational databases; InMemory providers are skipped. The `AddAdEventStableId` migration backfills existing `AdEvents` rows with `gen_random_uuid()` values before making `EventId` non-null and adding its unique index. Newly submitted events get an `EventId` from the API DTO default; at persistence, the unique index prevents duplicate rows and the worker treats an already-persisted `EventId` as a duplicate. The named `postgres_data` volume preserves database state across container recreation.
+Compose waits for PostgreSQL and RabbitMQ health checks before starting the API. The Compose API sets `ASPNETCORE_ENVIRONMENT=Development`, so Scalar is available at <http://localhost:8080/scalar/v1> (and the OpenAPI document at `/openapi/v1.json`). Both documentation endpoints are mapped only in Development. On startup, the API automatically applies pending EF Core migrations to relational databases; InMemory providers are skipped. The `AddAdEventStableId` migration backfills existing `AdEvents` rows with `gen_random_uuid()` values before making `EventId` non-null and adding its unique index. Newly submitted events get an `EventId` from the API DTO default; at persistence, the unique index prevents duplicate rows and the worker treats an already-persisted `EventId` as a duplicate. The named `postgres_data` volume preserves database state across container recreation.
 
 ## RabbitMQ Event Flow and Reliability
 
