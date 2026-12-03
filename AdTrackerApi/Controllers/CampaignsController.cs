@@ -97,48 +97,51 @@ public class CampaignsController : ControllerBase
             return BadRequest("Limit must be between 1 and 50.");
         }
 
-        var eventStats = _context.AdEvents
-            .GroupBy(adEvent => adEvent.CampaignId)
-            .Select(group => new
-            {
-                CampaignId = group.Key,
-                Impressions = group.Count(adEvent =>
-                    adEvent.EventType.ToLower() == "impression"),
-                Clicks = group.Count(adEvent =>
-                    adEvent.EventType.ToLower() == "click")
-            });
-
-        var campaigns = await (
-                from campaign in _context.Campaigns
-                where campaign.IsActive
-                join stats in eventStats on campaign.Id equals stats.CampaignId into statsGroup
-                from stats in statsGroup.DefaultIfEmpty()
-                select new
-                {
-                    campaign.Id,
-                    campaign.Name,
-                    Impressions = stats == null ? 0 : stats.Impressions,
-                    Clicks = stats == null ? 0 : stats.Clicks
-                })
-            .OrderByDescending(campaign => campaign.Impressions == 0
-                ? 0d
-                : (double)campaign.Clicks / campaign.Impressions)
-            .ThenBy(campaign => campaign.Id)
-            .Take(limit)
+        var topCampaigns = await _context.Database
+            .SqlQuery<TopCampaignDto>($"""
+                WITH event_stats AS (
+                    SELECT
+                        "CampaignId",
+                        (COUNT(*) FILTER (WHERE lower("EventType") = 'impression'))::integer AS "Impressions",
+                        (COUNT(*) FILTER (WHERE lower("EventType") = 'click'))::integer AS "Clicks"
+                    FROM "AdEvents"
+                    GROUP BY "CampaignId"
+                ),
+                active_campaigns AS (
+                    SELECT
+                        campaign."Id" AS "CampaignId",
+                        campaign."Name" AS "CampaignName",
+                        COALESCE(stats."Impressions", 0) AS "Impressions",
+                        COALESCE(stats."Clicks", 0) AS "Clicks"
+                    FROM "Campaigns" AS campaign
+                    LEFT JOIN event_stats AS stats ON campaign."Id" = stats."CampaignId"
+                    WHERE campaign."IsActive"
+                )
+                SELECT
+                    campaign."CampaignId",
+                    campaign."CampaignName",
+                    campaign."Impressions",
+                    campaign."Clicks",
+                    CASE
+                        WHEN campaign."Impressions" > 0
+                        THEN round(
+                            campaign."Clicks"::numeric * 100 / campaign."Impressions"::numeric,
+                            2
+                        )::double precision
+                        ELSE 0::double precision
+                    END AS "CtrPercent"
+                FROM active_campaigns AS campaign
+                -- Counts are integers; 60 fractional digits distinguish every possible
+                -- ratio of two int counts, unlike double precision.
+                ORDER BY CASE
+                    WHEN campaign."Impressions" > 0
+                    THEN campaign."Clicks"::numeric(80, 60)
+                        / campaign."Impressions"::numeric(80, 60)
+                    ELSE 0::numeric
+                END DESC, campaign."CampaignId" ASC
+                LIMIT {limit}
+                """)
             .ToListAsync(cancellationToken);
-
-        var topCampaigns = campaigns
-            .Select(campaign => new TopCampaignDto
-            {
-                CampaignId = campaign.Id,
-                CampaignName = campaign.Name,
-                Impressions = campaign.Impressions,
-                Clicks = campaign.Clicks,
-                CtrPercent = campaign.Impressions == 0
-                    ? 0
-                    : Math.Round((double)campaign.Clicks / campaign.Impressions * 100, 2)
-            })
-            .ToList();
 
         return Ok(topCampaigns);
     }
